@@ -1,0 +1,6 @@
+{
+    "python.analysis.extraPaths": [
+        "./persona_math",
+        "./persona_math/src"
+    ]
+}
