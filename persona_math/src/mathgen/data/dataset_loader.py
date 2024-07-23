@@ -31,33 +31,35 @@ class Dataset:
     DATASET_SUBSET = "persona"
     DEVICE = 0 if torch.cuda.is_available() else -1
 
-    def __init__(self, sample_size : int, file_path : str):
+    def __init__(self, file_path : str, sample_size : int = 2000):
         """
         Initialize the Dataset instance with a sample size and optionally load data from a file.
 
         Parameters
         ----------
+        file_path : str
+            The file path to load the dataset from.
         sample_size : int, optional
             The number of samples to be selected from the dataset.
-        file_path : str, optional
-            The file path to load the dataset from.
         """
         self.sample_size = sample_size
         self._cached_data = None
 
         if os.path.exists(file_path):
+            print(f"File: {file_path} exists")
             self.load_data(file_path)
         else:
+            print(f"File: {file_path} doesn't exist")
             self.classify_data()
             self.save_data(file_path)
 
-    def get_sentence(self, category: str, subcategory: str = None) -> str:
+    def get_sentence(self, category: str = "School Friendly", subcategory: str = None) -> str:
         """
         Get a random or specified sentence from the organized dataset.
 
         Parameters
         ----------
-        category : str
+        category : str, optional
             The main category to retrieve a sentence from.
         subcategory : str, optional
             The subcategory to retrieve a sentence from.
@@ -324,4 +326,4 @@ class Dataset:
         str
             A string representation of the dataset object.
         """
-        return self.data_summary()
+        return self.get_data_summary()
