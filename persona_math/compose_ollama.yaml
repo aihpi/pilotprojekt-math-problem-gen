@@ -1,0 +1,38 @@
+version: '3.8'
+name: ollama
+services:
+  ollama:
+    build:
+      context: .
+      dockerfile: OllamaDockerfile
+    container_name: ollama
+    environment:
+      - CUDA_VISIBLE_DEVICES=0,1,2
+      - OLLAMA_HOST=0.0.0.0
+    entrypoint: /tmp/run_ollama.sh
+    pull_policy: always
+    tty: true
+    restart: always
+    expose:
+      - 11434
+    ports:
+      - 11435:11434
+    volumes:
+      - ollama:/root/.ollama
+    networks:
+      - persona_math_shared-network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    
+ 
+networks:
+  persona_math_shared-network:
+    external: true
+
+volumes:
+  ollama:

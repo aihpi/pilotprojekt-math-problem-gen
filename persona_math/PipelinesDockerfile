@@ -1,0 +1,40 @@
+FROM ghcr.io/open-webui/pipelines:main
+# Define build arguments
+ARG USE_CUDA=true
+ARG USE_CUDA_VER=121
+
+# Set environment variables based on arguments
+ENV USE_CUDA_DOCKER=${USE_CUDA}
+ENV USE_CUDA_DOCKER_VER=${USE_CUDA_VER}
+
+# Set the working directory
+WORKDIR /app
+
+# Create a directory for pipeline files if it doesn't already exist
+RUN mkdir -p pipelines
+
+# Copy local pipeline files into the container
+COPY ./custom_pipelines/* pipelines/
+COPY setup.py .
+COPY src ./src
+RUN pip install -e .
+# # Install Python dependencies conditionally based on CUDA
+# RUN if [ "$USE_CUDA_DOCKER" = "true" ]; then \
+#     echo "Installing dependencies for CUDA $USE_CUDA_DOCKER_VER"; \
+#     pip3 uninstall -y torch torchvision torchaudio && \
+#     pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/$USE_CUDA_DOCKER_VER --force-reinstall --no-cache-dir; \
+#     else \
+#     pip3 uninstall -y torch torchvision torchaudio && \
+#     pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu --force-reinstall --no-cache-dir; \
+#     fi && \
+#     # Clean up pip cache
+#     rm -rf /root/.cache/pip && \
+#     # Clean up temporary files
+#     apt-get clean && \
+#     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+
+ENTRYPOINT [ "bash", "start.sh" ]
+
+
+
