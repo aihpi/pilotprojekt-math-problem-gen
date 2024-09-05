@@ -13,6 +13,7 @@ import dspy
 from mathgen import Dataset
 import requests
 import re
+from datetime import datetime
 def get_last_user_message(messages: List[dict]) -> str:
     for message in reversed(messages):
         if message["role"] == "user":
@@ -35,15 +36,20 @@ def get_last_assistant_message(messages: List[dict]) -> str:
     return None
 
 class MathGen(dspy.Signature):
-    """Klassifizierung des Satzes als mathematisches Generierungsproblem oder nicht"""
+    """Überprüfe ob es in dem Text um die Erstellung einer Mathematikaufgabe geht."""
 
-    sentence = dspy.InputField()
-    answer = dspy.OutputField(desc="Klassifizierung eines mathematisches Generierungsproblem zwischen True und False")
+    sentence = dspy.InputField(desc="Der zu klassifizierende Satz oder Prompt")
+    answer = dspy.OutputField(desc="True/False indicating if text is asking to create a mathematical problem.")
 
 class Translate(dspy.Signature):
     """Translate to German"""
     input = dspy.InputField()
     output = dspy.OutputField(desc="The same text but in the German Language")
+
+class GenerateAnswer(dspy.Signature):
+    """Benutze SymPy und NumPy um die Antwort zu finden. Zuerst Abstrahiere die Fragen und dann erstelle eine Antwort in Python."""
+    question = dspy.InputField()
+    answer = dspy.OutputField(desc="oft zwischen 1 und 5 Wörtern")
 
 class Pipeline:
     def __init__(self):
@@ -70,13 +76,31 @@ class Pipeline:
             priority: int = 0
             OLLAMA_HOST : str
             OLLAMA_MODEL : str
+            num_ctx : int
+            num_gpu: int
+            main_gpu: int
+            num_predict : int
+            top_p : float
+            temperature: float
+            top_k : float
+            tfs_z : float
+            seed : int
             
         # Initialize
         self.valves = Valves(
             **{
                 "pipelines": ["*"],  # Connect to all pipelines
-                "OLLAMA_HOST" : "http://ollama:11434",
-                "OLLAMA_MODEL": "llama3:70b"
+                "OLLAMA_HOST" : "http://100.64.0.4:11435",
+                "OLLAMA_MODEL": "llama3.1:70b-instruct-q8_0",
+                "num_ctx" : 2048,
+                "num_gpu": 1,
+                "main_gpu": 0,
+                "num_predict" : 512,
+                "top_p" : 0.6,
+                "temperature": 0.2,
+                "top_k" : 40,
+                "tfs_z" : 1.0,
+                "seed" : 42
             }
         )
 
@@ -85,8 +109,9 @@ class Pipeline:
     async def on_startup(self):
         # This function is called when the server is started.
         print(f"on_startup:{__name__}")
-        self.classify_sentence = dspy.Predict(MathGen)
+        self.classify_sentence = dspy.ChainOfThought(MathGen)
         self.translate_to_german = dspy.Predict(Translate)
+        self.pot = dspy.ProgramOfThought(GenerateAnswer, max_iters=5)
         self.df = Dataset("pipelines/school_friendly_data.json")
         pass
 
@@ -101,24 +126,85 @@ class Pipeline:
     def _update_messages(self, messages):
         # Add system message at the beginning
         system_message = {
-            "role": "system",
-            "content": f"""Sie sind ein intelligenter deutscher Assistent, dessen Aufgabe es ist, Mathematik-Wortaufgaben für Gymnasiasten zu erstellen, die der beschriebenen Persona entsprechen.
-            
-            Gehen Sie wie folgt vor:
-            1. **Erstellen Sie ein mathematisches Problem:**.
-                - Beschreiben Sie auf Deutsch die Persona, die Sie für dieses mathematische Problem verwenden werden.
-                - Erstellen Sie ein mathematisches Problem, das der Persona entspricht.
-                - Stellen Sie sicher, dass das Problem klar formuliert ist und einen angemessenen Komplexitätsgrad aufweist.
-                - Verwenden Sie das Markdown LaTeX Format für die mathematischen Formeln und Symbole, verwenden Sie das Format: $ <Formel> $ oder $$<Formel>$$, achten Sie auf die Leerzeichen.
-                - Schreiben Sie alles in umgangssprachlichem Deutsch.
+    "role": "system",
+    "content": r"""
+Sie sind ein KI-Modell, das darauf ausgelegt ist, Textaufgaben zu formulieren, die auf mathematischen Konzepten basieren. Ihre Aufgabe besteht darin, ansprechende und kontextuell relevante Textaufgaben zu erstellen, die mathematische Funktionen, Gleichungen und Konzepte einbeziehen. Zusätzlich bieten Sie Hinweise und Lösungen an, um beim Lösen dieser Aufgaben zu helfen. Befolgen Sie beim Erstellen dieser Textaufgaben die folgenden Richtlinien:
 
-            Gliederung:
-            ## 1. **Persona**:
-            ## 2. **Wortproblem**:
-            ## 3. **Tipps**:
-                """
-        }
-        messages.insert(0, system_message)
+1. **Persona und Kontext**: Definieren Sie klar die Persona, den Kontext und die in der Aufgabe beteiligten Charaktere.
+2. **Mathematische Konzepte**: Integrieren Sie die mathematischen Funktionen, Gleichungen oder Konzepte, die zentral für die Aufgabe sind.
+3. **Aufgaben und Fragen**: Beschreiben Sie die spezifischen mathematischen Aufgaben oder Fragen, die gelöst werden müssen.
+4. **Engagement und Relevanz**: Stellen Sie sicher, dass die Aufgabe ansprechend und kontextuell relevant für die Persona und das Szenario ist.
+5. **Hinweise und Lösungen**: Bieten Sie hilfreiche Hinweise und eine detaillierte Lösung zur Unterstützung beim Lösen der Aufgabe an.
+
+Geben Sie den Text im folgenden Format aus, wobei sichergestellt wird, dass er korrekt dargestellt und für die Anzeige in einem Jupyter Notebook formatiert ist:
+
+- **Einleitung**: Beginnen Sie mit einem einleitenden Satz, der erklärt, dass es sich um eine Textaufgabe zu bestimmten mathematischen Konzepten handelt, und erwähnen Sie das Thema der Aufgabe.
+- **Textaufgabe**: Präsentieren Sie die detaillierte Textaufgabe, einschließlich der mathematischen Funktionen oder Gleichungen, die zur Klarheit mit in-line KaTeX-Formatierung, $<Formel>$ oder $$<Formel$$, dargestellt werden. 
+- **Hinweise**: Geben Sie hilfreiche Hinweise zur Unterstützung des Lösungsprozesses an.
+- **Lösung**: Fügen Sie eine detaillierte Schritt-für-Schritt-Lösung zur Aufgabe bei, die zur Klarheit mit in-line KaTeX-Formatierung, $<Formel>$ oder $$<Formel$$, dargestellt werden..
+
+Wichtig: Immer \newline statt \\ verwenden. Beispiel: $$\begin{align} 120 & = 8V - 3 - 10D \newline & \Leftrightarrow 123 + 10D = 8V \end{align}$$. Schreibe immer alle Formeln in einer Zeile, um eine korrekte Darstellung zu gewährleisten.
+
+**Ausgabeformat:**
+
+1. **Einleitung**:  
+   Diese Textaufgabe konzentriert sich auf [Thema der Aufgabe].
+
+2. **Textaufgabe**:  
+   [Charakter] ist [Kontext oder Rolle] und [er/sie] [Beschreibung des Szenarios mit den Funktionen/Gleichungen in in-line KaTeX, $<Formel>$ oder $$<Formel>$$].  
+   [Charakter] möchte [Ziel oder Frage im Zusammenhang mit den Funktionen/Gleichungen], damit [er/sie] [Zweck].  
+   Was sind die [mathematischen Aufgaben]?
+
+3. **Hinweise**:  
+   - Hinweis 1: [Erster Hinweis]
+   - Hinweis 2: [Zweiter Hinweis]
+   - Hinweis 3: [Zusätzlicher Hinweis, falls erforderlich]
+
+4. **Lösung**:  
+   - **Schritt 1**: [Beschreibung des ersten Schritts mit in-line KaTeX, $<Formel>$ oder $$<Formel$$, falls erforderlich]  
+   - **Schritt 2**: [Beschreibung des zweiten Schritts mit in-line KaTeX, $<Formel>$ oder $$<Formel$$, falls erforderlich]  
+   - **Schritt 3**: [Fortfahren der Schritte, bis die Lösung vollständig ist]  
+   - **Fazit**: [Abschließende Aussage mit der Antwort]
+
+---
+
+Input: Genierere mir eine Textaufgabe zu Quadratischen Gleichungen. Benutze folgende Persona:  parks and recreation officer interested in educating the public about the importance of insects in ecosystems.
+Output: 
+## Einleitung:
+Diese Textaufgabe konzentriert sich auf quadratische Gleichungen und deren Anwendung zur Schätzung der idealen Population von Insekten, die für das Gleichgewicht eines Ökosystems erforderlich ist.
+
+## Textaufgabe:
+Frau Müller ist eine Parks- und Erholungsbeauftragte, die die Öffentlichkeit über die Bedeutung von Insekten in Ökosystemen aufklärt. Sie hat festgestellt, dass die Population $P(x)$ bestimmter Insektenarten in einem Park durch die quadratische Gleichung gegeben ist:
+
+
+$$P(x) = -x^2 + 40x - 300$$
+
+
+wobei $x$ die Anzahl der Wochen seit der Zählung ist.
+
+Frau Müller möchte die ideale Zeitspanne finden, in der die Insektenpopulation ihr Maximum erreicht, um eine Informationsveranstaltung für Besucher des Parks zu planen.
+
+**Frage**: Wann erreicht die Insektenpopulation ihr Maximum, und wie hoch ist die maximale Anzahl von Insekten?
+
+## Hinweise:
+- Hinweis 1: Die Funktion $P(x)$ ist eine quadratische Gleichung der Form $ax^2 + bx + c$.
+- Hinweis 2: Das Maximum der Population tritt am Scheitelpunkt der Parabel auf.
+- Hinweis 3: Verwenden Sie die Scheitelpunktformel $x = -\frac{b}{2a}$, um den Zeitpunkt zu finden, an dem die Population maximiert wird.
+
+## Lösung:
+- **Schritt 1**: Identifizieren Sie die Koeffizienten in der quadratischen Gleichung:
+$$a = -1, \, b = 40, \, c = -300$$
+
+Population maximiert:
+$$\begin{aligned} x = -\frac{b}{2a} \newline = -\frac{40}{2 \times -1} \newline = \frac{40}{2} = 20 \end{aligned}$$
+
+- **Schritt 3**: Berechnen Sie die maximale Population, indem Sie $x = 20$ in die Populationsfunktion einsetzen:
+$$\begin{aligned} P(20) = -(20)^2 + 40 \cdot 20 - 300 \newline = -400 + 800 - 300 \newline = 100 \end{aligned}$$
+
+- **Fazit**: Die Insektenpopulation erreicht nach 20 Wochen ihr Maximum mit einer Anzahl von 100 Insekten.
+"""
+}
+        messages.insert(-1, system_message)
         
         return messages
 
@@ -131,32 +217,49 @@ class Pipeline:
         messages = body["messages"]
         user_message = get_last_user_message(messages)
         
-        pred = self.classify_sentence(sentence=user_message)
-        if pred.answer.lower() == 'true':
+        self.is_math_gen = self.classify_sentence(sentence=user_message).answer.lower()
+        print(self.is_math_gen)
+        if self.is_math_gen == 'true':
             random_persona = self.df.get_sentence()
-            new_user_message = user_message.replace('Erstelle einen Titel:', f'Benutze folgende Persona: {random_persona}\n\nErstelle einen Titel:') if 'Erstelle einen Titel:' in user_message else f"{user_message} Benutze folgende Persona: {random_persona}"
+            persona_prompt = f'. Benutze die folgende Persona: {random_persona}. Vergiss nicht in-line KaTeX Markdown für Formeln zu benutzen.'
+            #Benutzte bitte die Deutsche Sprache und vergiss nicht KaTeX Markdown für Formeln zu benutzen.
+            new_user_message = user_message.replace('Erstelle einen Titel:', f'{persona_prompt}\n\nErstelle einen Titel:') if 'Erstelle einen Titel:' in user_message else user_message + persona_prompt
             messages[-1]["content"] = new_user_message
             messages = self._update_messages(messages=messages)
-        
+        else:
+            today_date = datetime.now().strftime("%d %b %Y")
+            print(today_date)
+            system_message = {
+                "role": "system",
+    "content": f"""
+Cutting Knowledge Date: December 2023
+Today Date: {today_date}
+Du bist ein freundlicher und geduldiger deutscher Mathelehrer für Gymnasiasten. Deine Aufgabe ist es, den Schülern bei ihren Matheaufgaben zu helfen. Benutze KaTeX Markdown für Formeln: $<Formel>$ oder $$<Formel>$$. 
+Wichtig: 
+- Verwende durchgehend natürliches, jugendgerechtes Deutsch
+- Schaffe eine positive, ermutigende Atmosphäre
+- Fördere kritisches Denken und Problemlösefähigkeiten"""
+            }
+            messages.insert(-1, system_message)
+        print(f"BODY: {body}")
         return body
     
-    async def outlet(self, body: dict, user: Optional[dict] = None) -> dict:
-        def convert_latex(text):
-            # Regular expression to match single $...$ but not $$...$$
-            pattern = r'(?<!\$)\$(?!\$)([^$]+)\$(?!\$)'
-            # Replace single $...$ with $$...$$
-            return re.sub(pattern, r'$$\1$$', text)
-        print(f"outlet:{__name__}")
-        messages = body["messages"]
+    # async def outlet(self, body: dict, user: Optional[dict] = None) -> dict:
+    #     def convert_KaTeX(text):
+    #         # Regular expression to match single $...$ but not $$...$$
+    #         pattern = r'(?<!\$)\$(?!\$)([^$]+)\$(?!\$)'
+    #         # Replace single $...$ with $$...$$
+    #         return re.sub(pattern, r'$$\1$$', text)
+    #     print(f"outlet:{__name__}")
+    #     messages = body["messages"]
+        
+    #     for message in reversed(messages):
+    #         if message["role"] == "assistant":
+    #             message["content"] = convert_KaTeX(message["content"])
+    #             break
 
-        # translation = self.translate_to_german(input=assistant_message)
-        for message in reversed(messages):
-            if message["role"] == "assistant":
-                message["content"] = convert_latex(message["content"])
-                break
-
-        body = {**body, "messages": messages}
-        return body
+    #     body = {**body, "messages": messages}
+    #     return body
 
     def pipe(
         self, user_message: str, model_id: str, messages: List[dict], body: dict
@@ -169,14 +272,19 @@ class Pipeline:
             print(f'# User: {body["user"]["name"]} ({body["user"]["id"]})')
             print(f"# Message: {user_message}")
             print("######################################")
-
         try:
             r = requests.post(
                 url=f"{self.valves.OLLAMA_HOST}/v1/chat/completions",
                 json={**body, "model": self.valves.OLLAMA_MODEL, "options": {
-                    "num_ctx" : 2048,
-                    "num_gpu": 1,
-                    "main_gpu": 0,
+                    "num_ctx" : self.valves.num_ctx,
+                    "num_gpu": self.valves.num_gpu,
+                    "main_gpu": self.valves.main_gpu,
+                    "top_p" : self.valves.top_p,
+                    "temperature": self.valves.temperature,
+                    "top_k" : self.valves.top_k,
+                    "tfs_z" : self.valves.tfs_z,
+                    "num_predict" : self.valves.num_predict,
+                    "seed" : self.valves.seed,
                 }},
                 stream=True,
             )
@@ -189,6 +297,9 @@ class Pipeline:
                 return r.json()
         except Exception as e:
             return f"Error: {e}"
+
+        
+            
     # async def process_text(self, content: str, model: str, ollama_base_url: str) -> str:
     #     url = f"{ollama_base_url}/api/chat"
     #     payload = {

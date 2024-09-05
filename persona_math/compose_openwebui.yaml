@@ -2,10 +2,11 @@ version: '3.8'
 name: openwebui
 services:
   open-webui:
-    image: ghcr.io/open-webui/open-webui:main
+    build:
+      context: open-webui/
     container_name: open-webui
     environment:
-      - "OLLAMA_BASE_URL=http://ollama:11434" # Use the service name within the shared network
+      - "OLLAMA_BASE_URL=http://IP_ADDRESS:11435" # Use the service name within the shared network
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
@@ -20,25 +21,17 @@ services:
       context: .
       dockerfile: PipelinesDockerfile
       args:
-        USE_CUDA: "true"
+        USE_CUDA: "false"
         USE_CUDA_VER: "cu121"
     container_name: pipelines
     image: pipelines
     environment:
       - "PIPELINES_REQUIREMENTS_PATH=/app/pipelines/requirements.txt"
-      - CUDA_VISIBLE_DEVICES=0
     ports:
       - 9099:9099
     extra_hosts:
       - host.docker.internal:host-gateway
     restart: always
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
     networks:
       - persona_math_shared-network
 

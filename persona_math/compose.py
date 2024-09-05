@@ -22,6 +22,14 @@ def create_network():
             print("Failed to create network.")
             sys.exit(1)
 
+def prune_images():
+    print("Removing unused Docker images...")
+    result = subprocess.run(["docker", "image", "prune", "-f"])
+    if result.returncode == 0:
+        print("Unused Docker images removed successfully.")
+    else:
+        print("Failed to remove unused Docker images.")
+
 def compose_up(service=None):
     if service == "ollama":
         print("Bringing up ollama services...")
@@ -33,6 +41,8 @@ def compose_up(service=None):
         print("Bringing up all services...")
         subprocess.run(["docker", "compose", "-f", "compose_ollama.yaml", "up", "--build", "-d"])
         subprocess.run(["docker", "compose", "-f", "compose_openwebui.yaml", "up", "--build", "-d"])
+    prune_images()
+    
 
 def compose_down(service=None):
     if service == "ollama":
@@ -45,6 +55,7 @@ def compose_down(service=None):
         print("Bringing down all services...")
         subprocess.run(["docker", "compose", "-f", "compose_ollama.yaml", "down"])
         subprocess.run(["docker", "compose", "-f", "compose_openwebui.yaml", "down"])
+    prune_images()
 
 def compose_restart(service=None):
     if service == "ollama":
@@ -61,7 +72,7 @@ def compose_restart(service=None):
         subprocess.run(["docker", "compose", "-f", "compose_openwebui.yaml", "down"])
         subprocess.run(["docker", "compose", "-f", "compose_ollama.yaml", "up", "--build", "-d"])
         subprocess.run(["docker", "compose", "-f", "compose_openwebui.yaml", "up", "--build", "-d"])
-
+    prune_images()
 
 def usage():
     print("Usage: manage_services.py {up|down} [ollama|webui]")
