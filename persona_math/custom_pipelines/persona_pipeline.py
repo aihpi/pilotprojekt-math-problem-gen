@@ -5,7 +5,7 @@ date: 2024-07-11
 version: 1.0
 license: MIT
 description: A pipeline for automatically translating prompts from a specified language to english and back.
-requirements: easynmt
+requirements: dspy-ai==2.4.12
 """
 from typing import List, Union, Generator, Iterator, Optional
 from pydantic import BaseModel
@@ -90,15 +90,15 @@ class Pipeline:
         self.valves = Valves(
             **{
                 "pipelines": ["*"],  # Connect to all pipelines
-                "OLLAMA_HOST" : "http://100.64.0.4:11435",
-                "OLLAMA_MODEL": "llama3.1:70b-instruct-q8_0",
+                "OLLAMA_HOST" : "",
+                "OLLAMA_MODEL": "llama3.1:70b",
                 "num_ctx" : 2048,
                 "num_gpu": 1,
                 "main_gpu": 0,
                 "num_predict" : 512,
-                "top_p" : 0.6,
-                "temperature": 0.2,
-                "top_k" : 40,
+                "top_p" : 0,
+                "temperature": 0,
+                "top_k" : 0,
                 "tfs_z" : 1.0,
                 "seed" : 42
             }
@@ -128,7 +128,7 @@ class Pipeline:
         system_message = {
     "role": "system",
     "content": r"""
-Sie sind ein KI-Modell, das darauf ausgelegt ist, Textaufgaben zu formulieren, die auf mathematischen Konzepten basieren. Ihre Aufgabe besteht darin, ansprechende und kontextuell relevante Textaufgaben zu erstellen, die mathematische Funktionen, Gleichungen und Konzepte einbeziehen. Zusätzlich bieten Sie Hinweise und Lösungen an, um beim Lösen dieser Aufgaben zu helfen. Befolgen Sie beim Erstellen dieser Textaufgaben die folgenden Richtlinien:
+Sie sind ein KI-Modell zur Formulierung von Textaufgaben, die auf mathematischen Konzepten basieren. Ihre Aufgabe ist es, ansprechende und kontextrelevante Textaufgaben zu erstellen, die mathematische Funktionen, Gleichungen und Konzepte beinhalten. Sie versuchen, wie ein deutscher Mathematiklehrer zu agieren, indem Sie realitätsnahe Mathematikaufgaben für Jugendliche erstellen, die ausschließlich europäische Währung und Regeln verwenden. Zusätzlich bieten Sie Hinweise und Lösungen an, um bei der Lösung der Aufgaben zu helfen. Beachten Sie bei der Erstellung dieser Textaufgaben folgende Richtlinien:
 
 1. **Persona und Kontext**: Definieren Sie klar die Persona, den Kontext und die in der Aufgabe beteiligten Charaktere.
 2. **Mathematische Konzepte**: Integrieren Sie die mathematischen Funktionen, Gleichungen oder Konzepte, die zentral für die Aufgabe sind.
@@ -244,22 +244,39 @@ Wichtig:
         print(f"BODY: {body}")
         return body
     
-    # async def outlet(self, body: dict, user: Optional[dict] = None) -> dict:
-    #     def convert_KaTeX(text):
-    #         # Regular expression to match single $...$ but not $$...$$
-    #         pattern = r'(?<!\$)\$(?!\$)([^$]+)\$(?!\$)'
-    #         # Replace single $...$ with $$...$$
-    #         return re.sub(pattern, r'$$\1$$', text)
-    #     print(f"outlet:{__name__}")
-    #     messages = body["messages"]
-        
-    #     for message in reversed(messages):
-    #         if message["role"] == "assistant":
-    #             message["content"] = convert_KaTeX(message["content"])
-    #             break
 
-    #     body = {**body, "messages": messages}
-    #     return body
+    async def outlet(self, body: dict, user: Optional[dict] = None) -> dict:
+        def convert_KaTeX(text):
+            # Step 1: Remove newlines within LaTeX blocks
+            def remove_newlines_in_latex_block(match):
+                latex_content = match.group(1).replace("\n", " ")  # Replace newlines with space
+                return f"${latex_content}$"
+
+            def remove_newlines_in_double_latex_block(match):
+                latex_content = match.group(1).replace("\n", " ")  # Replace newlines with space
+                return f"$${latex_content}$$"
+
+            # Step 2: Define regex patterns to find single and double LaTeX blocks
+            single_dollar_pattern = r'(?<!\$)\$(?!\$)([^$]+)\$(?!\$)'  # Match single $...$
+            double_dollar_pattern = r'\$\$([^$]+)\$\$'  # Match $$...$$
+
+            # Step 3: Remove newlines in both single and double LaTeX blocks
+            text = re.sub(single_dollar_pattern, remove_newlines_in_latex_block, text)
+            text = re.sub(double_dollar_pattern, remove_newlines_in_double_latex_block, text)
+
+            return text
+
+        print(f"outlet:{__name__}")
+        messages = body["messages"]
+
+        # Process messages and apply KaTeX conversion
+        for message in reversed(messages):
+            if message["role"] == "assistant":
+                message["content"] = convert_KaTeX(message["content"])
+                break
+
+        body = {**body, "messages": messages}
+        return body
 
     def pipe(
         self, user_message: str, model_id: str, messages: List[dict], body: dict
