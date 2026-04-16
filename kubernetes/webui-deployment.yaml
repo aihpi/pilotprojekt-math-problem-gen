@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama-webui
+  namespace: ollama
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ollama-webui
+  template:
+    metadata:
+      labels:
+        app: ollama-webui
+    spec:
+      containers:
+        - name: ollama-webui
+          image: ghcr.io/open-webui/open-webui:main
+          imagePullPolicy: Always
+          env:
+            - name: OLLAMA_API_BASE_URL
+              value: "http://ollama:11434/api"
+          volumeMounts:
+            - mountPath: /app/backend/data
+              name: webui-storage
+          ports:
+            - containerPort: 8080
+        - name: pipeline
+          image: ghcr.io/aihpi/mathgen-pipeline:main
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 9099
+          volumeMounts:
+            - mountPath: /app/backend/data
+              name: webui-storage
+      imagePullSecrets:
+        - name: ghcr-secret
+      volumes:
+        - name: webui-storage
+          persistentVolumeClaim:
+            claimName: webui-pvc
+      restartPolicy: Always

@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: ollama
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama
+          env:
+            - name: OLLAMA_LLAMA_EXTRA_ARGS
+              value: "-fa"
+            - name: OLLAMA_KEEP_ALIVE
+              value: "3600"
+          volumeMounts:
+            - mountPath: /root/.ollama
+              name: ollama-storage
+          ports:
+            - containerPort: 11434
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+      volumes:
+        - name: ollama-storage
+          persistentVolumeClaim:
+            claimName: ollama-pvc
+      restartPolicy: Always
