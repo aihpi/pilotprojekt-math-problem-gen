@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: webui-pvc
-  namespace: ollama
+  namespace: mathgen
 spec:
   accessModes:
     - ReadWriteOnce

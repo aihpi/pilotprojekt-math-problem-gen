@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: ollama-webui
-  namespace: ollama
+  namespace: mathgen
 spec:
   type: LoadBalancer
   selector:

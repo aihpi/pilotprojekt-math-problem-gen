@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ollama-webui
-  namespace: ollama
+  namespace: mathgen
 spec:
   replicas: 1
   selector:
